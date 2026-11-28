@@ -249,41 +249,53 @@ Page `title`/`description` have the same problem (`index.astro:20-21` and five s
 
 ## Priority 3 — Tests that do not test
 
-Real results: **50 tests pass in 956 ms**, `type-check` exits 0, coverage is **13.54% statements / 29.26% branches**.
+Real results (re-measured 2026-11-28 on the current tree with `npm run test:coverage`): **844 tests pass across 25 files in 4.67 s**, and coverage is **93.23% statements / 87.35% branches / 87.96% functions / 93.3% lines** over the allowlist in `vitest.config.ts:73-79`. The original measurement (50 tests, 13.54% statements / 29.26% branches) predates the rewrite and the allowlist, so the two coverage figures are not comparable: the old number was taken over every file including config, the new one over an explicit allowlist. `.astro` files and the visual-island rendering code are deliberately outside it (see 3.5). Status of each finding below is as of the same date.
 
-The valuable third is real: `tests/projects.render.test.ts:4-86` exercises `useTranslations`, `localizeURL`, and `getAlternateURL` through their public contract with a bidirectional EN↔ES round trip, which is why `src/i18n/index.ts` sits at 100% statements. The recursive key-parity walk (`i18n.test.ts:91-118`) would genuinely catch a missing translation.
+The valuable third is real: `tests/routing.test.ts` exercises `localizePath` and `localeFromPath` through their public contract, including the EN→ES→EN round trip (`routing.test.ts:83`), and `src/i18n/routing.ts` reports 100% statements. (Historical: the finding cited `tests/projects.render.test.ts:4-86` and `src/i18n/index.ts` at 100%; that test file no longer exists, and `src/i18n/index.ts` now reports 75% statements, the uncovered line 36 being inside `localeFromURL`.) The recursive key-parity walk now lives at `tests/i18n.test.ts:68-96` (`describe('EN ↔ ES parity')`) and would genuinely catch a missing translation.
 
 Against that:
 
 ### 3.1 The schema test validates a copy of the schema
 
-`tests/content.schema.test.ts:4-20` re-declares `projectSchema` verbatim, under a comment that admits it: _"Mirror the project schema from content/config.ts"_. `src/content/config.ts` has **0% coverage** — the production schema never executes. Change it and all 17 tests stay green.
+**Status (checked 2026-11-28): Resolved** — `src/content/schema.ts` exists as the bare Zod module the fix proposed (named `schema.ts`, not `schemas.ts`), and `tests/content.schema.test.ts:5` imports `PROJECT_STATUSES`, `externalUrlSchema`, `projectContentSchema` and `projectMetaSchema` from it. `src/content.config.ts` wraps the same objects (the old `src/content/config.ts` location no longer exists). The test reads the real `project.json` of every directory under `src/content/projects` (`content.schema.test.ts:38-100`), so the fixture drift (5 vs 6 `quantum-audio` tags at `:143`, mismatched summaries) cannot recur: there are no fixtures left to drift. The rejection cases mutate a real project (`:102-179`). The rewrite landed in `9e13776` ("rebuild portfolio on Astro 7"); `tests/project-scaffold.test.ts` additionally validates the `project:new` scaffold against the production schema (`2452478`, PR #9). `src/content/schema.ts` is inside the coverage allowlist (`src/content/**/*.ts`).
 
-The fixtures have already drifted: `:143` lists 5 tags for `quantum-audio` where the real file has 6 (`CREMA-D` missing), and every fixture `summary` differs from the real frontmatter. So the tests validate a stale copy of content that no longer exists.
-
-**Fix:** extract the bare Zod object to `src/content/schemas.ts` (no `astro:content` import — that is the real reason for the mirror), have `config.ts` wrap it, import the real object in the test, and parse the real markdown frontmatter.
+_Historical finding:_ `tests/content.schema.test.ts:4-20` re-declared `projectSchema` verbatim, under a comment that admitted it: _"Mirror the project schema from content/config.ts"_. `src/content/config.ts` had **0% coverage** — the production schema never executed. Change it and all 17 tests stayed green. Fixtures had already drifted: `:143` listed 5 tags for `quantum-audio` where the real file had 6 (`CREMA-D` missing), and every fixture `summary` differed from the real frontmatter.
 
 ### 3.2 Three test blocks cannot fail
 
-- `content.schema.test.ts:163,176,182` assert properties of literals declared five lines above. `:182` sorts a fixture's own `order: 1,2,3,4` and checks it is 1,2,3,4.
-- `projects.render.test.ts:88-124` is named "rendering" and renders nothing — zero of `ProjectCard.astro`'s 79 lines execute. `:119` is titled _"would show GitHub link when present"_; the word _would_ is the tell.
-- `i18n.test.ts:120-129` writes `const check: UIStrings = en` then asserts `toBeDefined()` — a compile-time check restated as a runtime test that always passes.
+**Status (checked 2026-11-28): Resolved** — none of the three blocks exists any more.
+
+- `tests/content.schema.test.ts` no longer holds fixture-only assertions: the file was rewritten (see 3.1) and every case now parses the real files or a mutation of one. The old `:163,176,182` self-fulfilling checks (including sorting a fixture's own `order: 1,2,3,4`) are gone.
+- `tests/projects.render.test.ts` no longer exists (nothing of that name in `tests/`; the `would show GitHub link when present` case went with it). Real rendering is now tested through `experimental_AstroContainer` in `tests/pages.test.ts:4,95` (inline-`style` ban and detail-page CSP replacements, `:104,150`) and in `tests/layout.test.ts`, `tests/anchors.test.ts` and `tests/writing-routes.test.ts`; `tests/project-card.test.ts` adds static source assertions on the card components. The header comment of `vitest.config.ts` (lines 15-30) records this.
+- `tests/i18n.test.ts` has no `const check: UIStrings = en` / `toBeDefined()` block (no match in the file). `UIStrings` is used only to type `DICTIONARIES` (`i18n.test.ts:11,13`) and in typed key lookups.
+
+The files were rewritten or removed in `9e13776`. I did not run mutation testing, so "cannot fail" was checked by reading the cases, not by breaking the code under them.
+
+_Historical finding:_ `content.schema.test.ts:163,176,182` asserted properties of literals declared five lines above; `projects.render.test.ts:88-124` was named "rendering" and rendered nothing (zero of `ProjectCard.astro`'s 79 lines executed; `:119` was titled _"would show GitHub link when present"_); `i18n.test.ts:120-129` wrote `const check: UIStrings = en` then asserted `toBeDefined()`.
 
 ### 3.3 The highest-risk behavior is untested
 
-No `.astro` file has a single line covered. That is _partly_ defensible — Astro has no first-party component runner, and `experimental_AstroContainer` is the only option. What is not defensible is that the untested surface holds logic that has **already diverged**: the `status` predicates (2.1), the `[...new Set()]` tag aggregation, and the client filter script. Those belong in plain `.ts` helpers where the existing Vitest setup covers them for free.
+**Status (checked 2026-11-28): Partly resolved** — the logic the finding named now lives in plain `.ts` modules that Vitest covers, and the gate order is fixed; `.astro` files themselves still contribute nothing to the coverage number.
 
-The real safety net is `npm run build` — but it runs in a separate job _after_ the gates, so it protects deploys without ever blocking a bad merge earlier.
+- `status` predicates: `isVisible`, `isFeatured` and `isWorkInProgress` are in `src/lib/projects/visibility.ts:40,45,51` and tested in `tests/projects.test.ts:111` (`visibility`), `:144` (`a wip project is treated identically by every consumer`) and `:184` (`a draft project is invisible everywhere`).
+- Tag aggregation: the `[...new Set()]` is now `visibleDomains` in `src/lib/projects/query.ts:123` (a `Set` filtered against `DOMAIN_IDS`), tested at `tests/projects.test.ts:237`; `projectsByDomain` is tested at `:249`.
+- Client filter script: I found no domain-filter script left in `src/`. The only `<script>` in the projects components, `src/components/projects/ProjectGrid.astro:139`, is the pointer raking-light; its math lives in `src/lib/motion/card-light.ts`, tested by `tests/card-light.test.ts`, with source-level assertions on the script itself at `card-light.test.ts:164,240`.
+- Still current: `.astro` files are not in the coverage allowlist (`vitest.config.ts:73-79`), so no `.astro` line counts as covered, even though several are rendered in tests (see 3.2).
+- CI order: the `ci` job now runs `Build site` (`.github/workflows/deploy.yml:73`) before `Test (with coverage thresholds)` (`:81`), mirroring `npm run verify`, so a broken build fails inside the gating job before merge. The separate `build` job (`:102`, `needs: ci`) only produces the Pages artifact. The workflow was reworked in `9e13776` and edited again in `0b05cf2`; I did not attribute the `Build site` step to one of the two.
+
+_Historical finding:_ No `.astro` file had a single line covered, and the untested surface held logic that had **already diverged**: the `status` predicates (2.1), the `[...new Set()]` tag aggregation and the client filter script. The real safety net was `npm run build`, but it ran in a separate job _after_ the gates, so it protected deploys without blocking a bad merge earlier.
 
 ### 3.4 CI serializes every PR behind deploys
 
-`.github/workflows/deploy.yml:16-18` sets a workflow-level `concurrency: { group: 'pages', cancel-in-progress: false }`, which applies to `pull_request` too. Push three times to a PR and all three full cycles run to completion in series.
+**Status (checked 2026-11-28): Resolved** — `.github/workflows/deploy.yml:23-25` now sets workflow-level `concurrency: { group: ${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: ${{ github.event_name == 'pull_request' }} }`, so a new push to a PR cancels the superseded run and `main` runs are not cancelled. The shared `pages` group is on the `deploy` job only (`:148-150`, `cancel-in-progress: false`), which is the fix this finding proposed. Introduced in `9e13776`. I read the workflow only; I did not trigger a run to observe cancellation.
 
-**Fix:** `group: ${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress` on PRs, and a job-level `concurrency: pages` on `deploy` only.
+_Historical finding:_ `deploy.yml:16-18` set a workflow-level `concurrency: { group: 'pages', cancel-in-progress: false }`, which applied to `pull_request` too, so three pushes to a PR ran three full cycles in series.
 
 ### 3.5 No coverage gate, and the number is inflated
 
-`vitest.config.ts:8-11` sets reporters but no `thresholds` and no `exclude`, so `astro.config.mjs` and `tailwind.config.ts` count as 0%-covered source. `test:coverage` runs in no CI job.
+**Status (checked 2026-11-28): Resolved** — `vitest.config.ts` now has an explicit coverage `include` allowlist (`:73-79`: `src/lib`, `src/i18n`, `src/content`, and the two pure modules `traverse.ts` and `stage-geometry.ts`), an `exclude` list for config files, `*.d.ts`, build output, `scripts/`, `tests/`, `src/config/**` and the value-only dictionaries (`:96-111`), and `thresholds` of 80 statements / 82 branches / 72 functions / 78 lines (`:131-136`). Config files therefore no longer count as 0%-covered source. CI runs it: the `ci` job's `Test (with coverage thresholds)` step runs `npm run test:coverage` (`deploy.yml:81-82`). `npm run test:coverage` passed against those thresholds on 2026-11-28 (figures in the intro). Introduced in `9e13776`, with `vitest.config.ts` edited again in `0b05cf2`. Two caveats: the comment above the thresholds (`vitest.config.ts:114-129`) is stale. It quotes 82.60 / 85.29 / 74.60 / 79.85 and says `traverse.ts`, `stage-geometry.ts` and `src/lib/projects/index.ts` are "currently failing this gate on purpose", but the measured run has `traverse.ts` at 98.33% statements (`stage-geometry.ts` is not listed as uncovered), while `src/lib/projects/index.ts` and `src/lib/writing/index.ts` remain at 0% because they read `astro:content`. And the allowlist is a scope decision: the rest of `src/components/visuals/**` and all `.astro` files are unmeasured by design.
+
+_Historical finding:_ `vitest.config.ts:8-11` set reporters but no `thresholds` and no `exclude`, so `astro.config.mjs` and `tailwind.config.ts` counted as 0%-covered source, and `test:coverage` ran in no CI job.
 
 ---
 
