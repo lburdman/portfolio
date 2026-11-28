@@ -249,47 +249,63 @@ Page `title`/`description` have the same problem (`index.astro:20-21` and five s
 
 ## Priority 3 — Tests that do not test
 
-Real results: **50 tests pass in 956 ms**, `type-check` exits 0, coverage is **13.54% statements / 29.26% branches**.
+Real results (re-measured 2026-11-28 on the current tree with `npm run test:coverage`): **844 tests pass across 25 files in 4.67 s**, and coverage is **93.23% statements / 87.35% branches / 87.96% functions / 93.3% lines** over the allowlist in `vitest.config.ts:73-79`. The original measurement (50 tests, 13.54% statements / 29.26% branches) predates the rewrite and the allowlist, so the two coverage figures are not comparable: the old number was taken over every file including config, the new one over an explicit allowlist. `.astro` files and the visual-island rendering code are deliberately outside it (see 3.5). Status of each finding below is as of the same date.
 
-The valuable third is real: `tests/projects.render.test.ts:4-86` exercises `useTranslations`, `localizeURL`, and `getAlternateURL` through their public contract with a bidirectional EN↔ES round trip, which is why `src/i18n/index.ts` sits at 100% statements. The recursive key-parity walk (`i18n.test.ts:91-118`) would genuinely catch a missing translation.
+The valuable third is real: `tests/routing.test.ts` exercises `localizePath` and `localeFromPath` through their public contract, including the EN→ES→EN round trip (`routing.test.ts:83`), and `src/i18n/routing.ts` reports 100% statements. (Historical: the finding cited `tests/projects.render.test.ts:4-86` and `src/i18n/index.ts` at 100%; that test file no longer exists, and `src/i18n/index.ts` now reports 75% statements, the uncovered line 36 being inside `localeFromURL`.) The recursive key-parity walk now lives at `tests/i18n.test.ts:68-96` (`describe('EN ↔ ES parity')`) and would genuinely catch a missing translation.
 
 Against that:
 
 ### 3.1 The schema test validates a copy of the schema
 
-`tests/content.schema.test.ts:4-20` re-declares `projectSchema` verbatim, under a comment that admits it: _"Mirror the project schema from content/config.ts"_. `src/content/config.ts` has **0% coverage** — the production schema never executes. Change it and all 17 tests stay green.
+**Status (checked 2026-11-28): Resolved** — `src/content/schema.ts` exists as the bare Zod module the fix proposed (named `schema.ts`, not `schemas.ts`), and `tests/content.schema.test.ts:5` imports `PROJECT_STATUSES`, `externalUrlSchema`, `projectContentSchema` and `projectMetaSchema` from it. `src/content.config.ts` wraps the same objects (the old `src/content/config.ts` location no longer exists). The test reads the real `project.json` of every directory under `src/content/projects` (`content.schema.test.ts:38-100`), so the fixture drift (5 vs 6 `quantum-audio` tags at `:143`, mismatched summaries) cannot recur: there are no fixtures left to drift. The rejection cases mutate a real project (`:102-179`). The rewrite landed in `9e13776` ("rebuild portfolio on Astro 7"); `tests/project-scaffold.test.ts` additionally validates the `project:new` scaffold against the production schema (`2452478`, PR #9). `src/content/schema.ts` is inside the coverage allowlist (`src/content/**/*.ts`).
 
-The fixtures have already drifted: `:143` lists 5 tags for `quantum-audio` where the real file has 6 (`CREMA-D` missing), and every fixture `summary` differs from the real frontmatter. So the tests validate a stale copy of content that no longer exists.
-
-**Fix:** extract the bare Zod object to `src/content/schemas.ts` (no `astro:content` import — that is the real reason for the mirror), have `config.ts` wrap it, import the real object in the test, and parse the real markdown frontmatter.
+_Historical finding:_ `tests/content.schema.test.ts:4-20` re-declared `projectSchema` verbatim, under a comment that admitted it: _"Mirror the project schema from content/config.ts"_. `src/content/config.ts` had **0% coverage** — the production schema never executed. Change it and all 17 tests stayed green. Fixtures had already drifted: `:143` listed 5 tags for `quantum-audio` where the real file had 6 (`CREMA-D` missing), and every fixture `summary` differed from the real frontmatter.
 
 ### 3.2 Three test blocks cannot fail
 
-- `content.schema.test.ts:163,176,182` assert properties of literals declared five lines above. `:182` sorts a fixture's own `order: 1,2,3,4` and checks it is 1,2,3,4.
-- `projects.render.test.ts:88-124` is named "rendering" and renders nothing — zero of `ProjectCard.astro`'s 79 lines execute. `:119` is titled _"would show GitHub link when present"_; the word _would_ is the tell.
-- `i18n.test.ts:120-129` writes `const check: UIStrings = en` then asserts `toBeDefined()` — a compile-time check restated as a runtime test that always passes.
+**Status (checked 2026-11-28): Resolved** — none of the three blocks exists any more.
+
+- `tests/content.schema.test.ts` no longer holds fixture-only assertions: the file was rewritten (see 3.1) and every case now parses the real files or a mutation of one. The old `:163,176,182` self-fulfilling checks (including sorting a fixture's own `order: 1,2,3,4`) are gone.
+- `tests/projects.render.test.ts` no longer exists (nothing of that name in `tests/`; the `would show GitHub link when present` case went with it). Real rendering is now tested through `experimental_AstroContainer` in `tests/pages.test.ts:4,95` (inline-`style` ban and detail-page CSP replacements, `:104,150`) and in `tests/layout.test.ts`, `tests/anchors.test.ts` and `tests/writing-routes.test.ts`; `tests/project-card.test.ts` adds static source assertions on the card components. The header comment of `vitest.config.ts` (lines 15-30) records this.
+- `tests/i18n.test.ts` has no `const check: UIStrings = en` / `toBeDefined()` block (no match in the file). `UIStrings` is used only to type `DICTIONARIES` (`i18n.test.ts:11,13`) and in typed key lookups.
+
+The files were rewritten or removed in `9e13776`. I did not run mutation testing, so "cannot fail" was checked by reading the cases, not by breaking the code under them.
+
+_Historical finding:_ `content.schema.test.ts:163,176,182` asserted properties of literals declared five lines above; `projects.render.test.ts:88-124` was named "rendering" and rendered nothing (zero of `ProjectCard.astro`'s 79 lines executed; `:119` was titled _"would show GitHub link when present"_); `i18n.test.ts:120-129` wrote `const check: UIStrings = en` then asserted `toBeDefined()`.
 
 ### 3.3 The highest-risk behavior is untested
 
-No `.astro` file has a single line covered. That is _partly_ defensible — Astro has no first-party component runner, and `experimental_AstroContainer` is the only option. What is not defensible is that the untested surface holds logic that has **already diverged**: the `status` predicates (2.1), the `[...new Set()]` tag aggregation, and the client filter script. Those belong in plain `.ts` helpers where the existing Vitest setup covers them for free.
+**Status (checked 2026-11-28): Partly resolved** — the logic the finding named now lives in plain `.ts` modules that Vitest covers, and the gate order is fixed; `.astro` files themselves still contribute nothing to the coverage number.
 
-The real safety net is `npm run build` — but it runs in a separate job _after_ the gates, so it protects deploys without ever blocking a bad merge earlier.
+- `status` predicates: `isVisible`, `isFeatured` and `isWorkInProgress` are in `src/lib/projects/visibility.ts:40,45,51` and tested in `tests/projects.test.ts:111` (`visibility`), `:144` (`a wip project is treated identically by every consumer`) and `:184` (`a draft project is invisible everywhere`).
+- Tag aggregation: the `[...new Set()]` is now `visibleDomains` in `src/lib/projects/query.ts:123` (a `Set` filtered against `DOMAIN_IDS`), tested at `tests/projects.test.ts:237`; `projectsByDomain` is tested at `:249`.
+- Client filter script: I found no domain-filter script left in `src/`. The only `<script>` in the projects components, `src/components/projects/ProjectGrid.astro:139`, is the pointer raking-light; its math lives in `src/lib/motion/card-light.ts`, tested by `tests/card-light.test.ts`, with source-level assertions on the script itself at `card-light.test.ts:164,240`.
+- Still current: `.astro` files are not in the coverage allowlist (`vitest.config.ts:73-79`), so no `.astro` line counts as covered, even though several are rendered in tests (see 3.2).
+- CI order: the `ci` job now runs `Build site` (`.github/workflows/deploy.yml:73`) before `Test (with coverage thresholds)` (`:81`), mirroring `npm run verify`, so a broken build fails inside the gating job before merge. The separate `build` job (`:102`, `needs: ci`) only produces the Pages artifact. The workflow was reworked in `9e13776` and edited again in `0b05cf2`; I did not attribute the `Build site` step to one of the two.
+
+_Historical finding:_ No `.astro` file had a single line covered, and the untested surface held logic that had **already diverged**: the `status` predicates (2.1), the `[...new Set()]` tag aggregation and the client filter script. The real safety net was `npm run build`, but it ran in a separate job _after_ the gates, so it protected deploys without blocking a bad merge earlier.
 
 ### 3.4 CI serializes every PR behind deploys
 
-`.github/workflows/deploy.yml:16-18` sets a workflow-level `concurrency: { group: 'pages', cancel-in-progress: false }`, which applies to `pull_request` too. Push three times to a PR and all three full cycles run to completion in series.
+**Status (checked 2026-11-28): Resolved** — `.github/workflows/deploy.yml:23-25` now sets workflow-level `concurrency: { group: ${{ github.workflow }}-${{ github.ref }}, cancel-in-progress: ${{ github.event_name == 'pull_request' }} }`, so a new push to a PR cancels the superseded run and `main` runs are not cancelled. The shared `pages` group is on the `deploy` job only (`:148-150`, `cancel-in-progress: false`), which is the fix this finding proposed. Introduced in `9e13776`. I read the workflow only; I did not trigger a run to observe cancellation.
 
-**Fix:** `group: ${{ github.workflow }}-${{ github.ref }}` with `cancel-in-progress` on PRs, and a job-level `concurrency: pages` on `deploy` only.
+_Historical finding:_ `deploy.yml:16-18` set a workflow-level `concurrency: { group: 'pages', cancel-in-progress: false }`, which applied to `pull_request` too, so three pushes to a PR ran three full cycles in series.
 
 ### 3.5 No coverage gate, and the number is inflated
 
-`vitest.config.ts:8-11` sets reporters but no `thresholds` and no `exclude`, so `astro.config.mjs` and `tailwind.config.ts` count as 0%-covered source. `test:coverage` runs in no CI job.
+**Status (checked 2026-11-28): Resolved** — `vitest.config.ts` now has an explicit coverage `include` allowlist (`:73-79`: `src/lib`, `src/i18n`, `src/content`, and the two pure modules `traverse.ts` and `stage-geometry.ts`), an `exclude` list for config files, `*.d.ts`, build output, `scripts/`, `tests/`, `src/config/**` and the value-only dictionaries (`:96-111`), and `thresholds` of 80 statements / 82 branches / 72 functions / 78 lines (`:131-136`). Config files therefore no longer count as 0%-covered source. CI runs it: the `ci` job's `Test (with coverage thresholds)` step runs `npm run test:coverage` (`deploy.yml:81-82`). `npm run test:coverage` passed against those thresholds on 2026-11-28 (figures in the intro). Introduced in `9e13776`, with `vitest.config.ts` edited again in `0b05cf2`. Two caveats: the comment above the thresholds (`vitest.config.ts:114-129`) is stale. It quotes 82.60 / 85.29 / 74.60 / 79.85 and says `traverse.ts`, `stage-geometry.ts` and `src/lib/projects/index.ts` are "currently failing this gate on purpose", but the measured run has `traverse.ts` at 98.33% statements (`stage-geometry.ts` is not listed as uncovered), while `src/lib/projects/index.ts` and `src/lib/writing/index.ts` remain at 0% because they read `astro:content`. And the allowlist is a scope decision: the rest of `src/components/visuals/**` and all `.astro` files are unmeasured by design.
+
+_Historical finding:_ `vitest.config.ts:8-11` set reporters but no `thresholds` and no `exclude`, so `astro.config.mjs` and `tailwind.config.ts` counted as 0%-covered source, and `test:coverage` ran in no CI job.
 
 ---
 
 ## Priority 4 — Security & supply chain
 
+**Section status (checked 2026-11-28):** the dependency findings below were measured on Astro 4.16.19 and are superseded by the move to Astro 7 (`package.json:35`, `astro: ^7.2.8`; `package-lock.json` resolves 7.2.8). The advisory counts were **not re-measured**: `npm audit` needs the registry and this pass ran offline, so every number below is _historical, not re-measured_. The workflow, CSP, URL-schema and pinning findings were re-checked against the current files; their statuses follow each item.
+
 No live vulnerability. The static output, absence of forms, and lack of any server runtime structurally eliminate most of the attack surface. Both `set:html` sites (`TechnicalAreas.astro:58`, `ContactSection.astro:67`) render static SVG literals from the same file — correctly safe. All three inline scripts write only to `classList` and `style.display`. All 9 `target="_blank"` links carry `rel="noopener noreferrer"`. No secrets in source or in the 16-commit history. `pull_request_target` is correctly not used.
+
+**Status (checked 2026-11-28): Partly re-verified, citations stale** — `TechnicalAreas.astro` and `ContactSection.astro` no longer exist and `src/` contains no `set:html` at all. The only `target="_blank"` left is `src/pages/[...locale]/about.astro:124`, and it carries `rel="noopener noreferrer"`. `.github/workflows/deploy.yml` has no `pull_request_target` trigger (it triggers on `push`, `pull_request` and `workflow_dispatch`, lines 3-9). The claims about inline scripts only writing `classList`/`style.display` and about the 16-commit history were **not re-verified**; the site now ships React islands and GSAP (see Performance).
 
 Real advisory counts (`node_modules` present, 682 deps):
 
@@ -300,17 +316,31 @@ Real advisory counts (`node_modules` present, 682 deps):
 | Moderate | 1         | 7         |
 | Low      | 1         | 1         |
 
+_Historical, not re-measured (2026-11-28): `npm audit` was not run — it needs network access, and these counts describe the Astro 4.16 tree (682 deps), not the current lockfile._
+
 **HIGH — `astro@4.16.19` carries 15 advisories.** Nearly all require SSR, middleware, server islands, or an adapter, none of which this repo uses (verified: no `define:vars`, no spread props, no named slots, no `Astro.request`). The one that genuinely applies is **GHSA-x3h8-62x9-952g, arbitrary local file read in the dev server** — exploitable against a developer running `npm run dev` who visits a malicious page. `npm audit fix` (non-forced) clears `@babel/core`, `devalue`, `js-yaml`, `nanoid`, and `postcss` today with no breaking change; the Astro major is a separate migration.
+
+**Status (checked 2026-11-28): Superseded** — `astro` is `^7.2.8` (`package.json:35`) and the lockfile resolves 7.2.8, so `astro@4.16.19` and its 15 advisories no longer describe the tree. Whether Astro 7.2.8 or its transitive dependencies carry advisories was **not re-verified** (no network audit). The dev-server file-read advisory GHSA-x3h8-62x9-952g was specific to the 4.x dev server and is likewise not re-checked against 7.x.
 
 **MEDIUM — both criticals are `vitest`/`@vitest/coverage-v8`**, requiring `--ui`, which no script passes. Real advisory, not reachable as configured.
 
+**Status (checked 2026-11-28): Superseded, not re-measured** — `vitest` and `@vitest/coverage-v8` are now `^4.1.11` (`package.json:56,46`; lockfile 4.1.11), a different major from the audited tree, so the two criticals are not known to apply. No script passes `--ui` (`package.json:20-22`: `vitest run`, `vitest`, `vitest run --coverage`). Current advisory state: **not re-verified** (offline).
+
 **MEDIUM — CI grants deploy permissions to PR jobs.** `deploy.yml:12-15` sets `pages: write` and `id-token: write` at workflow level, so `ci` and `build` inherit them while running untrusted PR code via `npm ci` lifecycle scripts. Fork PRs are protected by GitHub's read-only default, so this is a same-repo-branch and dependency-compromise vector. Fix: top-level `contents: read`, grant the rest on `deploy` only.
+
+**Status (checked 2026-11-28): Resolved** — `.github/workflows/deploy.yml:16-17` sets workflow-level `permissions: contents: read`; `pages: write` and `id-token: write` appear only on the `deploy` job (`:141-144`), which is gated to `main` and never runs on `pull_request` (`:138`). The `ci` and `build` jobs declare no permissions of their own and so inherit read-only. Read from the file only; no workflow run was observed.
 
 **MEDIUM — no CSP.** GitHub Pages cannot set headers, so a `<meta http-equiv>` in `BaseLayout.astro` is the available option (`frame-ancestors` will not apply in meta form).
 
+**Status (checked 2026-11-28): Resolved, by a different mechanism** — the policy is not hand-written in `BaseLayout.astro`; it is declared in `astro.config.mjs:46-57` (`security.csp.directives`) and Astro emits the `<meta http-equiv="content-security-policy">` with SHA-256 hashes for every inline script. After `npm run build`, `dist/index.html` contains it with `default-src 'self'`, `img-src 'self' data:`, `font-src 'self'`, `connect-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'` and a hash-based `script-src`. `src/layouts/BaseLayout.astro:19-28` documents that the CSP deliberately does not live in the layout, and `frame-ancestors` is deliberately absent (`astro.config.mjs:43`). `tests/hero-field.test.ts:101-113` asserts the policy has no `unsafe-inline`/`unsafe-hashes`. The `style-src` hashes were not inspected.
+
 **LOW — `z.string().url()` accepts `javascript:` and `data:`.** Verified against the installed zod. `github`/`demo` flow straight into `href` at `[slug].astro:94,117`. Latent only — the sole content authors have commit access — but it becomes real the day content arrives from a PR or a CMS. Fix: `.refine((u) => u.startsWith('https://'))`.
 
+**Status (checked 2026-11-28): Resolved** — `src/content/schema.ts:58` defines `externalUrlSchema = z.url().refine((value) => value.startsWith('https://'), …)` and uses it for `github`, `demo`, `paper` and `article` (`schema.ts:73-76`). The content schema moved from `src/content/config.ts` to `src/content/schema.ts` (wrapped by `src/content.config.ts`), and the detail route is `src/pages/[...locale]/projects/[slug].astro`, so the old `[slug].astro:94,117` citation is stale. `tests/content.schema.test.ts` exercises the schema (see 3.1); whether it specifically asserts that `javascript:`/`data:` URLs are rejected was **not re-checked**.
+
 **LOW — Actions pinned to mutable tags** (`@v4`, `@v3`) rather than commit SHAs.
+
+**Status (checked 2026-11-28): Resolved** — every `uses:` in `.github/workflows/deploy.yml` is pinned to a full commit SHA with the version in a trailing comment: `actions/checkout` (`:34,108`), `actions/setup-node` (`:37,111`), `actions/configure-pages` (`:118`), `actions/upload-pages-artifact` (`:129`) and `actions/deploy-pages` (`:159`). Whether each SHA matches its commented tag was **not re-verified**.
 
 ---
 
@@ -331,17 +361,23 @@ For three of the five pairs the entire delta is `locale`, `title`, `description`
 
 **Fix:** extract each pair's body into one component taking `locale`, leaving three-line page shells. `projects/[slug].astro` collapses best — a `ProjectDetail.astro` removes ~250 duplicated lines and makes this class of drift structurally impossible.
 
+**Status (checked 2026-11-28): Resolved** — the pairs were collapsed with the `[...locale]` route the finding proposed. There is no `src/pages/es/` tree: `src/pages/[...locale]/{index,about}.astro`, `projects/{index,[slug]}.astro` and `writing/{index,[slug]}.astro` each build both locales from `getStaticPaths` over `LOCALES` (e.g. `index.astro:56`, `about.astro:27`), plus a single `src/pages/404.astro`. `notes.astro` became the `writing` routes. The `hover:bg-accent/20` drift is moot: the filter chips and the two filter scripts no longer exist (see 3.3). The line counts in the table are historical.
+
 ### 5.2 Astro's i18n config is declared but consumed by nothing
 
 `astro.config.mjs:13-19` declares `i18n: { defaultLocale, locales, routing }`, but `src/` contains zero imports of `astro:i18n` and zero uses of `Astro.currentLocale` or `getRelativeLocaleUrl`. Routing is entirely hand-rolled: a physical `src/pages/es/` tree plus a bespoke `localizeURL`/`getAlternateURL` pair.
 
 The config currently buys locale validation and nothing else, while _looking_ authoritative. Given 5.1, the honest options are to adopt it properly with a `[...locale]` catch-all, or delete the block so it stops implying behavior that does not exist. The current middle state is the worst of the two.
 
+**Status (checked 2026-11-28): Resolved** — both halves landed. The page tree is now the `[...locale]` catch-all (see 5.1), and the `i18n` block is gone from `astro.config.mjs` (the only `i18n` there is the `@astrojs/sitemap` option at `:94`). `src/` still has no `astro:i18n` import and no `Astro.currentLocale`/`getRelativeLocaleUrl`; routing is deliberately hand-rolled in `src/i18n/routing.ts` (`localizePath`, `localeFromPath`, `getAlternates`). The config no longer implies behaviour that does not exist.
+
 ### 5.3 `getLocaleFromURL` is broken under `base: '/portfolio'`, and its tests hide it
 
 `src/i18n/index.ts:15-19` splits the pathname and checks the first segment — which under the deployed base is `'portfolio'`, so it returns `'en'` for every Spanish page. It is unused in `src/` today, so nothing is broken; it is a loaded gun. The tests pass only because `tests/projects.render.test.ts:31` feeds base-less URLs, while the sibling `getAlternateURL` tests correctly include `/portfolio`.
 
 **Fix:** give it the `base` parameter its two siblings take, correct the test URLs — or delete it.
+
+**Status (checked 2026-11-28): Resolved** — `src/i18n/index.ts` no longer has `getLocaleFromURL`. Its replacement `localeFromURL(url, base)` (`index.ts:35`) delegates to `localeFromPath(pathname, base)` in `src/i18n/routing.ts`, which takes the `base`. `tests/routing.test.ts:97-105` feeds `/portfolio/…` paths under `BASE = '/portfolio'` and expects `es`/`en` correctly (the file's header, `:9-10`, names the old bug). `tests/projects.render.test.ts` no longer exists. `localeFromURL` itself has no caller in `src/`, so it is still unused — now correct rather than a loaded gun.
 
 ### 5.4 Dead and unused
 
@@ -363,6 +399,23 @@ The config currently buys locale validation and nothing else, while _looking_ au
 
 **Disproved:** `NotesPlaceholder`, `LeadershipSection`, and `TechnicalAreas` are all genuinely imported and rendered. All 12 components have importers — there are no orphaned components.
 
+**Status (checked 2026-11-28): Mostly resolved; table re-checked item by item** (all file references in the table are historical):
+
+- `nav.home` — **no longer dead**: used at `src/components/navigation/Footer.astro:60`.
+- `NotesPlaceholder` / `Props.base` — **gone**: the component no longer exists (no match in `src/` or `tests/`).
+- `LOCALES` — **no longer dead**: exported from `src/i18n/types.ts:8` and used by every `[...locale]` page and several tests.
+- `NoteFrontmatter` — **gone**: `src/content/config.ts` no longer exists; `src/i18n/types.ts:346` mentions it only as a past finding.
+- `--ext` flag — **resolved**: `package.json:16` is `eslint . --report-unused-disable-directives --max-warnings 0` (see 1.1).
+- `@` alias — **partly resolved**: `vitest.config.ts:140` now resolves from `import.meta.url` (see 1.6), but no file in `tests/` imports through `@/`, so it is still unused by tests.
+- `globals: true` — **resolved**: no `globals` key in `vitest.config.ts`.
+- `darkMode: 'class'` — **gone**: `tailwind.config.ts` no longer exists (Tailwind 4, CSS-first).
+- `animation-delay` in `TechnicalAreas.astro` — **gone**: the file no longer exists. The `animation-delay` rules in `src/styles/global.css:634-643` are stagger classes attached to `.animate-in`; **not re-verified** element by element.
+- `favicon.ico` — **now linked**: `src/layouts/BaseLayout.astro:102,147` (`rel="alternate icon"`, base-prefixed). Whether the implicit root `/favicon.ico` request still 404s was **not re-verified**.
+- JetBrains Mono / Fira Code — **gone**: no match in `src/`; the mono stack is IBM Plex Mono, self-hosted (`src/styles/tokens.css:229`, imports at `global.css:44-49`).
+- `notes` collection — **gone**: `src/content.config.ts:96` defines `projects`, `projectContent`, `writing` and `writingContent` only.
+- `LICENSE` — **file still absent**, but `README.md` no longer references one (no match for "licen" in it). Adding a licence is the owner's decision, not a docs fix.
+- "All 12 components have importers" — **not re-verified**; the component set was rewritten (`src/components/{home,navigation,projects,ui,visuals,writing}`).
+
 ### 5.5 Config hygiene
 
 | File                | Issue                                                                                                                                                                                                                                                 |
@@ -376,33 +429,60 @@ The config currently buys locale validation and nothing else, while _looking_ au
 | Palette             | Every hex in `tailwind.config.ts:12-22` is restated in `global.css:9-17` with no link, and `global.css:33,37` hardcodes `#0a0a0f` four lines below the `--color-bg` that holds it. `surface` and `surface-elevated` are the same hex under two names. |
 | Social links        | `github.com/lburdman` appears in `Footer.astro:16` and `ContactSection.astro:16`; LinkedIn likewise; display forms duplicated again in both dictionaries. `README.md:274-276` documents three files to edit. Needs one `src/config/site.ts`.          |
 
+**Status (checked 2026-11-28): Resolved except where noted** (all file references in the table are historical):
+
+- `.gitignore` — **resolved**: ignores `coverage/` and `.atl/` (`.gitignore:6,22`). `.atl/` does not exist in this checkout, so the old `format:check` failure was not reproduced.
+- `.prettierignore` — **resolved**: exists and excludes `dist/`, `coverage/`, `.astro/`, `node_modules/` and `package-lock.json`; its header cites this finding.
+- `tsconfig.json` — **resolved**: `noUncheckedIndexedAccess: true` is set at `tsconfig.json:9`, with `exactOptionalPropertyTypes`; `include` now covers `tests`, `scripts` and `vitest.config.ts` (`:17`).
+- Node pinning — **partly resolved**: `.nvmrc` exists (`22.23.2`) and `deploy.yml` reads it through `node-version-file: .nvmrc` (`:39,113`) instead of a floating `'24'`. `engines.node` is `>=22.12.0` (`package.json:8`) and nothing in CI tests that floor — **still open**. `README.md` documents the Node 22.18 type-stripping caveat.
+- `BaseLayout.astro` placement — **resolved**: `src/layouts/BaseLayout.astro` (alongside `PageLayout.astro`).
+- Naming — **resolved by rewrite**: no `*Section` component remains among the page components (`src/components/home/{Hero,Contact,SelectedProjects,…}.astro`); `ui/Section.astro` is a deliberate primitive.
+- Palette — **partly re-verified**: `tailwind.config.ts` no longer exists, and `src/styles/global.css:13-14` imports Tailwind and `tokens.css`, the single token file. Whether any hex is still restated elsewhere was **not re-verified**.
+- Social links — **resolved**: `src/config/site.ts:61-71` holds the GitHub, LinkedIn and email entries and states that nothing else may hardcode them (`:4`); `README.md:87` points there. The dictionaries carry only the labels (`en.ts:262`, `es.ts:262`).
+
 ---
 
 ## Performance
 
+**Section status (checked 2026-11-28):** the numbers in this section describe the Astro 4.16 build and **no longer hold**; see each item. Measured on the current `npm run build`: `dist/_astro/*.js` totals 365,586 bytes uncompressed (gzipped size not measured), dominated by `client.DnM_O5Vj.js` (184,048 B, the React runtime), `gsap.wzadwL2c.js` (69,969 B), `TechnicalWorlds.CC2MsZIs.js` (54,279 B) and `ScrollTrigger.BXR6Gh-7.js` (42,760 B).
+
 Genuinely lean and mostly correct. Total client JS is ~1 KB across three inline scripts (217 B menu toggle, 404/408 B filters), all `type="module"` and therefore deferred. No framework runtime, no hydration, no analytics, no CDN JS. Tailwind purge works — 19 KB uncompressed CSS, ~4–5 KB gzipped.
+
+**Status (checked 2026-11-28): Superseded — the claim is false for the current site.** Client JS is ~357 KiB uncompressed (365,586 B across `dist/_astro/*.js`), not ~1 KB. The site now ships React 19 islands and GSAP with ScrollTrigger (`package.json:36-38`, `astro.config.mjs:92`), as `docs/ARCHITECTURE.md` and `docs/MOTION_SYSTEM.md` describe. Only the small modules are still tiny (`page-lifecycle` 315 B, `media` 368 B, `magnet-field` 870 B). CSS is no longer 19 KB: `dist/_astro/PageLayout.DGV-5djr.css` is 35,863 B and `index.D6X2AGAa.css` 29,555 B uncompressed (gzipped not measured). The README Stack section is consistent with this (it says React loads only in the components that need it), so it was left alone.
 
 **HIGH — render-blocking Google Fonts.** `BaseLayout.astro:57-62`. The comment says `<!-- Preload Inter font -->`; there is no preload — it is a plain blocking stylesheet on a third-party origin, creating a serial dependency (CSS must parse before font files are even discovered) on the critical path. It requests five weights; `300` is used exactly once (`Hero.astro:38`). Chrome's cache partitioning means there is no longer any shared-cache upside. **Fix:** self-host Inter as woff2, `@font-face` with `font-display: swap`, preload only above-the-fold weights.
 
+**Status (checked 2026-11-28): Resolved** — there is no Google Fonts request: `dist/index.html` has zero occurrences of `googleapis`, and the CSP is `font-src 'self'`. Fonts are self-hosted through `@fontsource-variable/archivo` and `@fontsource/ibm-plex-mono` (`package.json:32-33`), imported in `src/styles/global.css:43-49` (the comment at `:36-40` records that every face ships `font-display: swap`) and emitted as hashed woff2 files in `dist/_astro/`. Inter is gone; the type is Archivo Variable plus IBM Plex Mono (`src/styles/tokens.css:219-229`). Whether the above-the-fold fonts are preloaded was **not verified**, and no page-speed measurement was taken.
+
 **MEDIUM — raw `<img>` instead of `astro:assets`.** `projects/[slug].astro:53`. No `width`/`height` (CLS), no AVIF/WebP, no `srcset`. Currently latent — no project sets `coverImage`, so only the placeholder branch has ever rendered. Fix before the first real image lands.
 
+**Status (checked 2026-11-28): Resolved** — there is no raw `<img>` in `src/`. The project detail route renders images through `astro:assets`: `src/pages/[...locale]/projects/[slug].astro:53` imports `Image` and uses it at `:347` and `:368`; `ProjectCard.astro:97,325`, `about.astro:23,99`, `WritingTimeline.astro:72,218` and `writing/[slug].astro:59,320,342` do the same. The build emitted 66 optimised WebP variants (`generating optimized images … 66/66`). The schema's `cover` is now a path inside the project directory (`src/content/schema.ts:127-130`) and projects ship media (e.g. `src/content/projects/augmenta/media/trust-boundary.webp`), so the "latent" caveat no longer applies. The `width`/`height` attributes in the built HTML were **not inspected**.
+
 **Alt text is otherwise sound** — every decorative SVG carries `aria-hidden="true"`, verified across all 10 sites.
+
+**Status (checked 2026-11-28): Not re-verified** — the SVG markup was rewritten (`src/components/visuals/**`); this pass did not count `aria-hidden` sites.
 
 ---
 
 ## Suggested order of work
 
-1. ESLint parser + `--ext` + CI lint step (1.1) — unblocks everything else and stops the "make it disappear" pattern at the gate.
-2. `hreflang` absolute URLs + sitemap registration + `og:image` (1.2, 1.7, 1.4) — three small changes, the largest external impact.
-3. Hero locale + résumé asset (1.3, 1.5) — two broken user paths, minutes of work.
-4. `vitest` alias, `isVisible` predicate, schema test importing the real schema (1.6, 2.1, 3.1).
-5. A11y pass: About `<h1>`, skip link, reduced-motion (with the `.animate-in` override), contrast tokens, menu Escape handling (2.2–2.7).
-6. Collapse the EN/ES page pairs and move the remaining hardcoded strings into `UIStrings` (5.1, 2.8) — after which most of this class of bug cannot recur.
-7. Hygiene: `.gitignore`, `.prettierignore`, `npm audit fix`, `.nvmrc` (4, 5.5).
+_Status of each step (checked 2026-11-28, from the finding statuses above; the step text is unchanged):_
+
+1. ESLint parser + `--ext` + CI lint step (1.1) — unblocks everything else and stops the "make it disappear" pattern at the gate. **Done.**
+2. `hreflang` absolute URLs + sitemap registration + `og:image` (1.2, 1.7, 1.4) — three small changes, the largest external impact. **Done.**
+3. Hero locale + résumé asset (1.3, 1.5) — two broken user paths, minutes of work. **Partly done:** the Hero locale is fixed; the résumé links are gated off because no PDF ships (`SITE.resumePath` is `null`), so shipping the PDF is **pending**.
+4. `vitest` alias, `isVisible` predicate, schema test importing the real schema (1.6, 2.1, 3.1). **Done** (test imports still use relative paths rather than `@/`).
+5. A11y pass: About `<h1>`, skip link, reduced-motion (with the `.animate-in` override), contrast tokens, menu Escape handling (2.2–2.7). **Done.**
+6. Collapse the EN/ES page pairs and move the remaining hardcoded strings into `UIStrings` (5.1, 2.8) — after which most of this class of bug cannot recur. **Done.**
+7. Hygiene: `.gitignore`, `.prettierignore`, `npm audit fix`, `.nvmrc` (4, 5.5). **Partly done:** `.gitignore`, `.prettierignore` and `.nvmrc` exist; `npm audit fix` is **superseded** by the Astro 7 migration and no audit was re-run (**not re-verified**); the Node `>=22.12.0` floor is still untested in CI (5.5).
+
+The other Priority 4 items (least-privilege workflow permissions, CSP, `https://` URL schema, SHA-pinned Actions) were never on this list and are all done.
 
 ---
 
 ## Priority 6 — Defects found live in pass 3 (2026-08-28)
+
+**Section status (checked 2026-11-28):** these findings are newer than the Astro 7 rewrite, so their citations are still accurate (they cite no line numbers). Each item was re-checked against the current tree and is recorded below as fixed-and-guarded; the browser measurements themselves were not repeated.
 
 Added to the do-not-reintroduce baseline. All four had **shipped to production**.
 None raised a console error, none was visible in source review, and none would
@@ -448,6 +528,8 @@ that explains the symptom is not the cause. This one was only settled by
 measuring the painted fraction at three viewport widths and watching every
 figure land on 1/scale.
 
+**Status (checked 2026-11-28): Resolved and guarded; still accurate** — `tests/stroke-space.test.ts` exists and tests `pathLength` against `non-scaling-stroke` rules, and `vector-effect` remains in `src/components/home/TechnicalWorlds.astro`, `src/components/visuals/spine/LayerSpine.astro` and `src/lib/worlds/resonance.ts`. Which elements still carry `vector-effect` was **not re-verified** beyond the test passing, and the painted-fraction measurement was not repeated in a browser. `docs/REDESIGN_DECISIONS.md:594` also cites this finding.
+
 ### 6.2 An arrival animation replacing a resting value instead of composing with it
 
 The Bloch sphere's entry animated `opacity: 0 → 1` on a group whose glass veil
@@ -460,6 +542,8 @@ that element in the stylesheet, and a property animated by CSS must not be the
 same one a resting value depends on. Keep them on different properties and add a
 guard test.
 
+**Status (checked 2026-11-28): Resolved; still accurate** — the Bloch veil's resting value is a `fill-opacity` attribute (`src/components/visuals/worlds/stages/BlochStage.tsx:443`, `fillOpacity="0.1"`), and script writes use `stroke-opacity`/`fill-opacity` attributes on separate groups (`:144-149`). The guard test was not located by name in this pass — **not re-verified** that a test asserts this exact composition rule.
+
 ### 6.3 A test whose scope silently widened when a section was renamed
 
 `tests/decision-landscape.test.ts` scoped itself with
@@ -470,3 +554,5 @@ other stage's rules. It passed for the wrong reason.
 
 Any `indexOf`-delimited slice in a test must assert that **both** markers were
 found. This is 3.2's pattern — a test block that cannot fail — in a new costume.
+
+**Status (checked 2026-11-28): Resolved; still accurate** — `tests/decision-landscape.test.ts` now asserts both markers before slicing, in both places it slices: `:385-389` (`expect(start).toBeGreaterThan(-1)`, `expect(end).toBeGreaterThan(start)`) and `:422-426`, with a comment at `:418-421` recording the failure mode. Other `indexOf`-delimited slices elsewhere in `tests/` were **not audited**.
