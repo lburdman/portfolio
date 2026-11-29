@@ -5,7 +5,7 @@
 **Scope:** full repository (60 files, Astro 4.16 static site, bilingual EN/ES, deployed to GitHub Pages)
 **Method:** five parallel specialized audits — security & supply chain, architecture & i18n, testing & CI, accessibility/SEO/performance, code quality & tooling. Every finding below was verified by reading source, running the real command, or inspecting a real `npm run build` output. Nothing here is inferred.
 
-> **Note (2026-11-26):** this audit is a historical snapshot of commit `7db8f3e` on Astro 4.16. The current stack is Astro 7 (see `package.json`), and files cited below may have moved or been rewritten. Priority 1 statuses were refreshed on 2026-11-26 (7 of 7 resolved; the résumé PDF itself is still not shipped, see 1.5). Priority 2 and later sections have not yet been re-checked.
+> **Note (2026-11-26):** this audit is a historical snapshot of commit `7db8f3e` on Astro 4.16. The current stack is Astro 7 (see `package.json`), and files cited below may have moved or been rewritten. All sections (Priority 1–6, Performance and Suggested order of work) were re-checked between 2026-11-26 and 2026-11-28. The body text of each finding is kept unchanged as the original historical record; the `Status (checked …)` line under each finding is authoritative for the current state.
 
 ---
 
@@ -22,6 +22,8 @@ The problems are concentrated in three places:
 Underneath all three is one pattern worth naming: the last few commits made errors _disappear_ rather than _resolve_ — a `as { project: ... }` cast, a deleted destructure, a narrowed `types` array. Each one worked. None of them fixed anything.
 
 **Counts:** 12 HIGH · 17 MEDIUM · 22 LOW.
+
+**Current status (2026-11-28):** the text above describes the August state. Of the 39 `Status (checked …)` lines in this file, 32 are Resolved (including those resolved by gating, by a different mechanism or "except where noted"), 3 are Partly or Mostly resolved (3.3 and the 5.4 dead-code table, plus the Priority 4 citation check, which is partly re-verified with stale citations), 3 are Superseded (the Astro 4.16 advisories, the Vitest advisories and the "~1 KB of client JS" claim, which no longer describe the tree) and 1 is Not re-verified (the `aria-hidden` count in Performance). Still open: the résumé PDF is not shipped (1.5, resolved only by gating), `.astro` files add nothing to the coverage number (3.3), and the Performance `aria-hidden` item has not been re-measured.
 
 ---
 

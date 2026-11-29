@@ -50,11 +50,12 @@ runs, in order and stopping at the first failure:
 | `format:check` | `prettier --check .`          | formatting                                    |
 | `lint`         | `eslint .`                    | ESLint 10, type-aware, `--max-warnings 0`     |
 | `type-check`   | `astro check && tsc --noEmit` | `.astro` templates and all TypeScript         |
-| `test`         | `vitest run`                  | unit tests over `src/lib`, `src/i18n`, schema |
 | `build`        | `astro build`                 | the real production build                     |
+| `test`         | `vitest run`                  | unit tests over `src/lib`, `src/i18n`, schema |
 
 CI runs the same five, in the same order, on every push and pull request
-(`.github/workflows/deploy.yml`). `build` is gated on the gates; `deploy` runs
+(`.github/workflows/deploy.yml`), with `test:coverage` in place of `test` and a
+final `project:validate` step. `build` is gated on the gates; `deploy` runs
 only on `main`.
 
 `npm run test:coverage` reports coverage and enforces the thresholds in
