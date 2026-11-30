@@ -41,6 +41,7 @@
  * repetition, not access.
  */
 
+import EvidencePath from '@/components/home/EvidencePath.astro';
 import ProjectGrid from '@/components/projects/ProjectGrid.astro';
 import Section from '@/components/ui/Section.astro';
 import type { SectionId } from '@/config/navigation';
@@ -105,6 +106,8 @@ const allProjectsHref = localizePath('/projects', locale, base);
     <h2 id={headingId}>{t.projects.heading}</h2>
     <p class="selected__lede">{t.projects.subtitle}</p>
   </header>
+
+  <EvidencePath t={t} locale={locale} base={base} />
 
   <ProjectGrid projects={projects} t={t} locale={locale} base={base} headingLevel={3} numbered />
 

@@ -1,0 +1,157 @@
+---
+/**
+ * "Start here" — the narrow path from the homepage to the evidence.
+ *
+ * A reviewer hiring for an AI or engineering role should not have to decide
+ * which of the featured projects matters. This is an ordered list of three
+ * existing case studies, each with one sentence on why to open it and the
+ * already-public evidence behind it: the case study itself, its public
+ * repository (`links.github`, as the card already shows it) and the related
+ * write-up when an article lists the project in `relatedProjects`.
+ *
+ * Nothing is authored here. Titles come from the project collection, links from
+ * `project.json` and the article collection, hrefs from `localizePath`. The
+ * selection is `src/config/evidence-path.ts`; the "why" sentences are in the
+ * dictionaries. A draft project or article cannot appear: resolution goes
+ * through `projectBySlug` / `articleBySlug`, which are the `isVisible()`
+ * predicates.
+ *
+ * Headings: this sits inside the Selected Projects `<h2>`, so it opens at `<h3>`
+ * and its items at `<h4>`. The grid that follows keeps its own `<h3>` cards.
+ *
+ * No inline `style` attributes — the CSP drops them (tests/project-card.test.ts).
+ */
+import ActionLink from '@/components/ui/ActionLink.astro';
+import { EVIDENCE_PATH_SLUGS, isEvidencePathSlug } from '@/config/evidence-path';
+import { localizePath, type Locale, type UIStrings } from '@/i18n';
+import { getProjectSources } from '@/lib/projects';
+import { evidencePath } from '@/lib/projects/evidence-path';
+import { getWritingSources } from '@/lib/writing';
+
+interface Props {
+  t: UIStrings;
+  locale: Locale;
+  base: string;
+}
+
+const { t, locale, base } = Astro.props;
+
+const items = evidencePath(await getProjectSources(), await getWritingSources(), EVIDENCE_PATH_SLUGS, locale);
+
+const headingId = 'evidence-path-heading';
+---
+
+{
+  items.length > 0 && (
+    <div class="path" data-evidence-path>
+      <h3 id={headingId} class="path__heading">
+        {t.projects.path.heading}
+      </h3>
+      <p class="path__lede">{t.projects.path.lede}</p>
+
+      <ol class="path__list" aria-label={t.projects.path.listLabel}>
+        {items.map(({ project, article }) => {
+          const slug = project.meta.slug;
+          const github = project.meta.links?.github;
+          const reason = isEvidencePathSlug(slug) ? t.projects.path.reasons[slug] : undefined;
+          return (
+            <li class="path__item">
+              <h4 class="path__title">{project.title}</h4>
+              {reason && <p class="path__reason">{reason}</p>}
+              <ul class="path__links" role="list">
+                <li>
+                  <ActionLink
+                    variant="quiet"
+                    href={localizePath(`/projects/${slug}`, locale, base)}
+                    label={t.a11y.evidenceCaseLabel(project.title)}
+                  >
+                    {t.projects.path.openCase}
+                  </ActionLink>
+                </li>
+                {github && (
+                  <li>
+                    <ActionLink variant="quiet" href={github} label={t.a11y.projectGithubLabel(project.title)}>
+                      {t.projects.github}
+                    </ActionLink>
+                  </li>
+                )}
+                {article && (
+                  <li>
+                    <ActionLink
+                      variant="quiet"
+                      href={localizePath(`/writing/${article.meta.slug}`, locale, base)}
+                      label={t.a11y.evidenceArticleLabel(article.title)}
+                    >
+                      {t.projects.path.writeUp}
+                    </ActionLink>
+                  </li>
+                )}
+              </ul>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  )
+}
+
+<style>
+  .path {
+    margin-bottom: var(--spacing-block);
+    padding-bottom: var(--spacing-block);
+    border-bottom: var(--border-hairline) solid var(--color-rule);
+  }
+
+  .path__heading {
+    font-size: var(--text-xl);
+    margin-bottom: 0.75rem;
+  }
+
+  .path__lede {
+    max-width: var(--container-prose);
+    color: var(--color-slate);
+    text-wrap: pretty;
+  }
+
+  .path__list {
+    display: grid;
+    gap: var(--spacing-stack);
+    margin-top: var(--spacing-stack);
+    padding: 0;
+    list-style: none;
+  }
+
+  .path__item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding-top: var(--spacing-stack);
+    border-top: var(--border-hairline) solid var(--color-rule);
+  }
+
+  .path__title {
+    font-size: var(--text-lg);
+  }
+
+  .path__reason {
+    max-width: var(--container-prose);
+    color: var(--color-slate);
+    text-wrap: pretty;
+  }
+
+  .path__links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  @media (min-width: 48rem) {
+    .path__list {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--spacing-block);
+    }
+  }
+</style>

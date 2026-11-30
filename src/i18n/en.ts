@@ -133,6 +133,21 @@ export const en: UIStrings = {
     article: 'Article',
     relatedWork: 'Related work',
     backToList: 'Back to projects',
+    path: {
+      heading: 'Start here: AI and engineering evidence',
+      lede: 'Three case studies, in the order I would read them for an AI or engineering role. Each links to its write-up and its public repository.',
+      listLabel: 'Case studies for AI and engineering roles',
+      openCase: 'Read the case study',
+      writeUp: 'Related write-up',
+      reasons: {
+        'energy-forecasting':
+          'Evaluation discipline: leakage-safe features, rolling-origin validation, naive and linear baselines before any model claim, and conformal prediction intervals.',
+        augmenta:
+          'Systems design around an LLM: a privacy layer that tokenizes PII before the model call, fails closed, and is explicit about being a proof of concept.',
+        'quantum-audio':
+          'Research method: a controlled comparison of a classical and a variational quantum head on one frozen backbone, replayed on real IBM Quantum hardware. It is the thesis behind my Electronic Engineering degree.',
+      },
+    },
     mediaAlt: {
       'room-acoustics/app-modal-field':
         "Screenshot of the Room Acoustics web app. Under the label 'modal model, valid below 723 Hz', a heading reads 'What resonates' over the line '92 modes below 300 Hz — 13 axial, 42 tangential, 37 oblique'. A monospaced table lists each mode's indices, frequency, type, energy weight and spacing; the 57.17 Hz axial row is selected and inverted, and brackets mark modes within 5% of a neighbour.",
@@ -294,6 +309,8 @@ export const en: UIStrings = {
     languageSwitcher: 'Change language',
     currentLanguage: 'Current language: English',
     projectGithubLabel: (title: string) => `${title} on GitHub`,
+    evidenceCaseLabel: (title: string) => `Read the case study: ${title}`,
+    evidenceArticleLabel: (title: string) => `Related write-up: ${title}`,
     projectDemoLabel: (title: string) => `Live demo of ${title}`,
     projectPaperLabel: (title: string) => `Paper about ${title}`,
     projectArticleLabel: (title: string) => `Article about ${title}`,

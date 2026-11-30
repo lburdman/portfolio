@@ -1,4 +1,5 @@
 import type { DomainId } from '../config/domains';
+import type { EvidencePathSlug } from '../config/evidence-path';
 import type { SectionId } from '../config/navigation';
 import type { WritingKind } from '../content/writing-schema';
 
@@ -171,6 +172,23 @@ export interface UIStrings {
     article: string;
     relatedWork: string;
     backToList: string;
+    /**
+     * The "start here" path above the featured grid: a short ordered list of
+     * case studies for a reviewer hiring for an AI / engineering role. The
+     * selection lives in `src/config/evidence-path.ts`; this is its wording.
+     */
+    path: {
+      heading: string;
+      lede: string;
+      /** Accessible name of the ordered list. */
+      listLabel: string;
+      /** Visible text of the link to the case study. */
+      openCase: string;
+      /** Prefix of the link to a related write-up; the article title follows. */
+      writeUp: string;
+      /** One sentence per selected project: why a reviewer should open it. */
+      reasons: Record<EvidencePathSlug, string>;
+    };
     /**
      * `alt` for the figures committed under each project's own `media/`
      * directory, keyed `<slug>/<file stem>` — e.g.
@@ -395,6 +413,8 @@ export interface UIStrings {
     languageSwitcher: string;
     currentLanguage: string;
     projectGithubLabel: (title: string) => string;
+    evidenceCaseLabel: (title: string) => string;
+    evidenceArticleLabel: (title: string) => string;
     projectDemoLabel: (title: string) => string;
     projectPaperLabel: (title: string) => string;
     projectArticleLabel: (title: string) => string;
